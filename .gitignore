@@ -1,0 +1,66 @@
+﻿# Build directories
+build/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+
+# Binaries
+redis-clone
+redis-test
+*.exe
+
+# Logs and data
+*.log
+aof.log
+dump.rdb
+*.db
+
+# IDE and editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*.vimrc
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+secrets/
+
+# OS files
+Thumbs.db
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# CMake
+CMakeUserPresets.json
+
+# Temporary files
+*.tmp
+*.bak
+*~
+.~*
+
+# Node modules (if any frontend)
+node_modules/
+package-lock.json
+
+# Python venv
+venv/
+*.pyc
+
+# Unwanted documentation (keep only markdown docs)
+*.docx
+*.pdf
+*.pptx

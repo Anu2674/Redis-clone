@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  # Redis Master
+  redis-master:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: redis-master
+    ports:
+      - "6379:6379"
+    environment:
+      REDIS_PORT: "6379"
+    volumes:
+      - master-data:/app/data
+    networks:
+      - redis-network
+    command: "/app/redis-clone -port 6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "6379", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # Redis Replica
+  redis-replica:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: redis-replica
+    ports:
+      - "6380:6380"
+    environment:
+      REDIS_PORT: "6380"
+    volumes:
+      - replica-data:/app/data
+    networks:
+      - redis-network
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    command: "/app/redis-clone -port 6380 -replicaof redis-master 6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "6380", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  master-data:
+  replica-data:
+
+networks:
+  redis-network:
+    driver: bridge
