@@ -26,50 +26,24 @@ dump.rdb
 .idea/
 *.swp
 *.swo
-*.vimrc
 .DS_Store
-*.sublime-project
-*.sublime-workspace
+
+# Interview preparation (local only, not on GitHub)
+DEPLOYMENT.md
+FAQS_AND_INTERVIEW_QUESTIONS.md
+FINAL_RESULT.md
+LEARNING_GUIDE_PHASE1_2_3.md
+LEARNING_GUIDE_PHASE7_8_9.md
+NIGHT_BEFORE_INTERVIEW.md
+RESUME_BULLET_POINTS.md
+INTERVIEW_READY_PROJECT_SUMMARY.md
 
 # Environment and secrets
 .env
 .env.local
-.env.*.local
 secrets/
 
 # OS files
 Thumbs.db
-.DS_Store
 .AppleDouble
 .LSOverride
-
-# CMake
-CMakeUserPresets.json
-
-# Temporary files
-*.tmp
-*.bak
-*~
-.~*
-
-# Node modules (if any frontend)
-node_modules/
-package-lock.json
-
-# Python venv
-venv/
-*.pyc
-
-# Unwanted documentation (keep only markdown docs)
-*.docx
-*.pdf
-*.pptx
-
-# Interview preparation (local only)
-FINAL_RESULT.md
-DEPLOYMENT.md
-FAQS_AND_INTERVIEW_QUESTIONS.md
-NIGHT_BEFORE_INTERVIEW.md
-RESUME_BULLET_POINTS.md
-LEARNING_GUIDE_PHASE*.md
-INTERVIEW_READY_PROJECT_SUMMARY.md
