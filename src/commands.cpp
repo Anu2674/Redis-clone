@@ -40,6 +40,24 @@ std::string CommandHandler::HandleCommand(const std::vector<std::string>& comman
         return HandleSync(command);
     } else if (cmdName == "CONFIG") {
         return HandleConfig(command);
+    } else if (cmdName == "ZADD") {
+        return HandleZAdd(command);
+    } else if (cmdName == "ZRANGE") {
+        return HandleZRange(command);
+    } else if (cmdName == "ZSCORE") {
+        return HandleZScore(command);
+    } else if (cmdName == "ZCARD") {
+        return HandleZCard(command);
+    } else if (cmdName == "ZCOUNT") {
+        return HandleZCount(command);
+    } else if (cmdName == "ZREM") {
+        return HandleZRem(command);
+    } else if (cmdName == "XADD") {
+        return HandleXAdd(command);
+    } else if (cmdName == "XLEN") {
+        return HandleXLen(command);
+    } else if (cmdName == "XRANGE") {
+        return HandleXRange(command);
     } else {
         return RespSerializer::Error("ERR unknown command '" + cmdName + "'");
     }
@@ -252,4 +270,168 @@ std::string CommandHandler::HandleConfig(const std::vector<std::string>& cmd) {
     } else {
         return RespSerializer::Error("ERR Unknown subcommand or wrong number of arguments for 'config' command");
     }
+}
+
+// ===== SORTED SET COMMANDS =====
+
+// ZADD key score member [score member ...]
+std::string CommandHandler::HandleZAdd(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 4 || (cmd.size() - 2) % 2 != 0) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'zadd' command");
+    }
+
+    std::string key = cmd[1];
+    int addedCount = 0;
+
+    for (size_t i = 2; i < cmd.size(); i += 2) {
+        double score;
+        try {
+            score = std::stod(cmd[i]);
+        } catch (...) {
+            return RespSerializer::Error("ERR value is not a valid float");
+        }
+        std::string member = cmd[i + 1];
+        addedCount += store->ZAdd(key, score, member);
+    }
+
+    return RespSerializer::Integer(addedCount);
+}
+
+// ZRANGE key start stop [WITHSCORES]
+std::string CommandHandler::HandleZRange(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 4) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'zrange' command");
+    }
+
+    std::string key = cmd[1];
+    int start, stop;
+
+    try {
+        start = std::stoi(cmd[2]);
+        stop = std::stoi(cmd[3]);
+    } catch (...) {
+        return RespSerializer::Error("ERR value is not an integer or out of range");
+    }
+
+    bool withScores = false;
+    if (cmd.size() > 4 && ToUpper(cmd[4]) == "WITHSCORES") {
+        withScores = true;
+    }
+
+    auto result = store->ZRange(key, start, stop, withScores);
+    return RespSerializer::Array(result);
+}
+
+// ZSCORE key member
+std::string CommandHandler::HandleZScore(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 3) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'zscore' command");
+    }
+
+    std::string key = cmd[1];
+    std::string member = cmd[2];
+
+    auto [score, found] = store->ZScore(key, member);
+    if (!found) {
+        return RespSerializer::NullBulkString();
+    }
+
+    return RespSerializer::BulkString(std::to_string((long long)score));
+}
+
+// ZCARD key
+std::string CommandHandler::HandleZCard(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 2) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'zcard' command");
+    }
+
+    std::string key = cmd[1];
+    int count = store->ZCard(key);
+    return RespSerializer::Integer(count);
+}
+
+// ZCOUNT key min max
+std::string CommandHandler::HandleZCount(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 4) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'zcount' command");
+    }
+
+    std::string key = cmd[1];
+    double min, max;
+
+    try {
+        min = std::stod(cmd[2]);
+        max = std::stod(cmd[3]);
+    } catch (...) {
+        return RespSerializer::Error("ERR min or max is not a valid float");
+    }
+
+    int count = store->ZCount(key, min, max);
+    return RespSerializer::Integer(count);
+}
+
+// ZREM key member [member ...]
+std::string CommandHandler::HandleZRem(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 3) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'zrem' command");
+    }
+
+    std::string key = cmd[1];
+    int removedCount = 0;
+
+    for (size_t i = 2; i < cmd.size(); i++) {
+        removedCount += store->ZRem(key, cmd[i]);
+    }
+
+    return RespSerializer::Integer(removedCount);
+}
+
+// ===== STREAM COMMANDS =====
+
+// XADD key field value [field value ...]
+std::string CommandHandler::HandleXAdd(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 4 || (cmd.size() - 2) % 2 != 0) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'xadd' command");
+    }
+
+    std::string key = cmd[1];
+    std::vector<std::string> data;
+
+    for (size_t i = 2; i < cmd.size(); i++) {
+        data.push_back(cmd[i]);
+    }
+
+    std::string id = store->XAdd(key, data);
+    return RespSerializer::BulkString(id);
+}
+
+// XLEN key
+std::string CommandHandler::HandleXLen(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 2) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'xlen' command");
+    }
+
+    std::string key = cmd[1];
+    int len = store->XLen(key);
+    return RespSerializer::Integer(len);
+}
+
+// XRANGE key start stop
+std::string CommandHandler::HandleXRange(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 4) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'xrange' command");
+    }
+
+    std::string key = cmd[1];
+    int start, stop;
+
+    try {
+        start = std::stoi(cmd[2]);
+        stop = std::stoi(cmd[3]);
+    } catch (...) {
+        return RespSerializer::Error("ERR value is not an integer or out of range");
+    }
+
+    auto result = store->XRange(key, start, stop);
+    return RespSerializer::Array(result);
 }

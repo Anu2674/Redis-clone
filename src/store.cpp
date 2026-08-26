@@ -214,3 +214,230 @@ bool Store::IsExpired(const std::shared_ptr<Entry>& entry) {
     }
     return std::chrono::system_clock::now() >= entry->expirationTime;
 }
+
+// ===== SORTED SET COMMANDS =====
+
+// ZADD: Add member(s) to sorted set with score
+int Store::ZAdd(const std::string& key, double score, const std::string& member) {
+    std::unique_lock<std::shared_mutex> lock(mu);
+
+    // Get or create sorted set
+    if (zsets.find(key) == zsets.end()) {
+        zsets[key] = std::make_shared<SortedSet>();
+    }
+    auto zset = zsets[key];
+
+    // Check if member already exists
+    bool isNew = zset->memberScores.find(member) == zset->memberScores.end();
+
+    if (!isNew) {
+        // Remove old score entry
+        double oldScore = zset->memberScores[member];
+        zset->scoreToMembers[oldScore].erase(member);
+        if (zset->scoreToMembers[oldScore].empty()) {
+            zset->scoreToMembers.erase(oldScore);
+        }
+    }
+
+    // Add new score entry
+    zset->scoreToMembers[score].insert(member);
+    zset->memberScores[member] = score;
+
+    return isNew ? 1 : 0;
+}
+
+// ZRANGE: Get members by index range, optionally with scores
+std::vector<std::string> Store::ZRange(const std::string& key, int start, int stop, bool withScores) {
+    std::shared_lock<std::shared_mutex> lock(mu);
+
+    std::vector<std::string> result;
+
+    if (zsets.find(key) == zsets.end()) {
+        return result;  // Empty set
+    }
+
+    auto zset = zsets[key];
+    int size = zset->memberScores.size();
+
+    // Handle negative indices
+    if (start < 0) start += size;
+    if (stop < 0) stop += size;
+
+    // Clamp to valid range
+    if (start < 0) start = 0;
+    if (stop >= size) stop = size - 1;
+    if (start > stop) return result;
+
+    int idx = 0;
+    for (auto& [score, members] : zset->scoreToMembers) {
+        for (const auto& member : members) {
+            if (idx >= start && idx <= stop) {
+                result.push_back(member);
+                if (withScores) {
+                    result.push_back(std::to_string((long long)score));
+                }
+            }
+            idx++;
+            if (idx > stop) break;
+        }
+        if (idx > stop) break;
+    }
+
+    return result;
+}
+
+// ZSCORE: Get score of member
+std::pair<double, bool> Store::ZScore(const std::string& key, const std::string& member) {
+    std::shared_lock<std::shared_mutex> lock(mu);
+
+    if (zsets.find(key) == zsets.end()) {
+        return {0.0, false};
+    }
+
+    auto zset = zsets[key];
+    if (zset->memberScores.find(member) == zset->memberScores.end()) {
+        return {0.0, false};
+    }
+
+    return {zset->memberScores[member], true};
+}
+
+// ZCARD: Get number of members in sorted set
+int Store::ZCard(const std::string& key) {
+    std::shared_lock<std::shared_mutex> lock(mu);
+
+    if (zsets.find(key) == zsets.end()) {
+        return 0;
+    }
+
+    return zsets[key]->memberScores.size();
+}
+
+// ZCOUNT: Count members in score range
+int Store::ZCount(const std::string& key, double min, double max) {
+    std::shared_lock<std::shared_mutex> lock(mu);
+
+    if (zsets.find(key) == zsets.end()) {
+        return 0;
+    }
+
+    auto zset = zsets[key];
+    int count = 0;
+
+    for (auto& [score, members] : zset->scoreToMembers) {
+        if (score >= min && score <= max) {
+            count += members.size();
+        }
+    }
+
+    return count;
+}
+
+// ZREM: Remove member from sorted set
+int Store::ZRem(const std::string& key, const std::string& member) {
+    std::unique_lock<std::shared_mutex> lock(mu);
+
+    if (zsets.find(key) == zsets.end()) {
+        return 0;
+    }
+
+    auto zset = zsets[key];
+    if (zset->memberScores.find(member) == zset->memberScores.end()) {
+        return 0;
+    }
+
+    // Remove from both maps
+    double score = zset->memberScores[member];
+    zset->memberScores.erase(member);
+    zset->scoreToMembers[score].erase(member);
+
+    if (zset->scoreToMembers[score].empty()) {
+        zset->scoreToMembers.erase(score);
+    }
+
+    // Clean up empty sorted set
+    if (zset->memberScores.empty()) {
+        zsets.erase(key);
+    }
+
+    return 1;
+}
+
+// ===== STREAM COMMANDS =====
+
+// XADD: Add entry to stream with auto-generated ID
+std::string Store::XAdd(const std::string& key, const std::vector<std::string>& data) {
+    std::unique_lock<std::shared_mutex> lock(mu);
+
+    // Get or create stream
+    if (streams.find(key) == streams.end()) {
+        streams[key] = std::make_shared<Stream>();
+    }
+    auto stream = streams[key];
+
+    // Generate ID: timestamp-sequence
+    auto now = std::chrono::system_clock::now();
+    auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now.time_since_epoch()).count();
+
+    if (timestamp <= stream->lastTimestamp) {
+        timestamp = stream->lastTimestamp;
+        stream->lastSequence++;
+    } else {
+        stream->lastTimestamp = timestamp;
+        stream->lastSequence = 0;
+    }
+
+    std::string id = std::to_string(timestamp) + "-" + std::to_string(stream->lastSequence);
+
+    // Add entry
+    StreamEntry entry;
+    entry.id = id;
+    entry.data = data;
+    stream->entries.push_back(entry);
+
+    return id;
+}
+
+// XLEN: Get stream length
+int Store::XLen(const std::string& key) {
+    std::shared_lock<std::shared_mutex> lock(mu);
+
+    if (streams.find(key) == streams.end()) {
+        return 0;
+    }
+
+    return streams[key]->entries.size();
+}
+
+// XRANGE: Get entries in index range
+std::vector<std::string> Store::XRange(const std::string& key, int start, int stop) {
+    std::shared_lock<std::shared_mutex> lock(mu);
+
+    std::vector<std::string> result;
+
+    if (streams.find(key) == streams.end()) {
+        return result;
+    }
+
+    auto stream = streams[key];
+    int size = stream->entries.size();
+
+    // Handle negative indices
+    if (start < 0) start += size;
+    if (stop < 0) stop += size;
+
+    // Clamp to valid range
+    if (start < 0) start = 0;
+    if (stop >= size) stop = size - 1;
+    if (start > stop) return result;
+
+    for (int i = start; i <= stop && i < size; i++) {
+        result.push_back(stream->entries[i].id);
+        for (const auto& field : stream->entries[i].data) {
+            result.push_back(field);
+        }
+    }
+
+    return result;
+}

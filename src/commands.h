@@ -31,6 +31,15 @@ public:
     std::string HandleFlushDB(const std::vector<std::string>& cmd);
     std::string HandleSync(const std::vector<std::string>& cmd);
     std::string HandleConfig(const std::vector<std::string>& cmd);
+    std::string HandleZAdd(const std::vector<std::string>& cmd);
+    std::string HandleZRange(const std::vector<std::string>& cmd);
+    std::string HandleZScore(const std::vector<std::string>& cmd);
+    std::string HandleZCard(const std::vector<std::string>& cmd);
+    std::string HandleZCount(const std::vector<std::string>& cmd);
+    std::string HandleZRem(const std::vector<std::string>& cmd);
+    std::string HandleXAdd(const std::vector<std::string>& cmd);
+    std::string HandleXLen(const std::vector<std::string>& cmd);
+    std::string HandleXRange(const std::vector<std::string>& cmd);
 };
 
 #endif // COMMANDS_H
