@@ -30,6 +30,7 @@ public:
     std::string HandleTTL(const std::vector<std::string>& cmd);
     std::string HandleFlushDB(const std::vector<std::string>& cmd);
     std::string HandleSync(const std::vector<std::string>& cmd);
+    std::string HandleConfig(const std::vector<std::string>& cmd);
 };
 
 #endif // COMMANDS_H

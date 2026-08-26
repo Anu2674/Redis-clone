@@ -14,7 +14,7 @@ find_package(Threads REQUIRED)
 # Add source files
 add_executable(redis-clone
     src/main.cpp
-    src/server.cpp
+    src/server_epoll.cpp
     src/protocol.cpp
     src/store.cpp
     src/commands.cpp
@@ -43,7 +43,7 @@ endif()
 # Test executable
 add_executable(redis-test
     src/test.cpp
-    src/server.cpp
+    src/server_epoll.cpp
     src/protocol.cpp
     src/store.cpp
     src/commands.cpp

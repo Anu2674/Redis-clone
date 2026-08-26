@@ -38,6 +38,8 @@ std::string CommandHandler::HandleCommand(const std::vector<std::string>& comman
         return HandleFlushDB(command);
     } else if (cmdName == "SYNC") {
         return HandleSync(command);
+    } else if (cmdName == "CONFIG") {
+        return HandleConfig(command);
     } else {
         return RespSerializer::Error("ERR unknown command '" + cmdName + "'");
     }
@@ -197,4 +199,57 @@ std::string CommandHandler::HandleSync(const std::vector<std::string>& cmd) {
     // to stream the AOF file to this client connection
     // The actual file streaming is done in server.cpp
     return "__SYNC_MARKER__";
+}
+
+// CONFIG GET/SET - configure server parameters
+std::string CommandHandler::HandleConfig(const std::vector<std::string>& cmd) {
+    if (cmd.size() < 2) {
+        return RespSerializer::Error("ERR wrong number of arguments for 'config' command");
+    }
+
+    std::string subCmd = ToUpper(cmd[1]);
+
+    if (subCmd == "GET") {
+        if (cmd.size() < 3) {
+            return RespSerializer::Error("ERR wrong number of arguments for 'config|get' command");
+        }
+        std::string param = ToUpper(cmd[2]);
+
+        if (param == "MAXMEMORY") {
+            size_t maxMemory = store->GetMaxMemory();
+            return RespSerializer::Array({
+                "maxmemory",
+                std::to_string(maxMemory)
+            });
+        } else if (param == "MEMORY-USED") {
+            size_t memUsed = store->GetMemoryUsed();
+            return RespSerializer::Array({
+                "memory-used",
+                std::to_string(memUsed)
+            });
+        } else {
+            return RespSerializer::Array({});
+        }
+
+    } else if (subCmd == "SET") {
+        if (cmd.size() < 4) {
+            return RespSerializer::Error("ERR wrong number of arguments for 'config|set' command");
+        }
+        std::string param = ToUpper(cmd[2]);
+        std::string value = cmd[3];
+
+        if (param == "MAXMEMORY") {
+            try {
+                size_t bytes = std::stoull(value);
+                store->SetMaxMemory(bytes);
+                return RespSerializer::SimpleString("OK");
+            } catch (...) {
+                return RespSerializer::Error("ERR value is not an integer or out of range");
+            }
+        } else {
+            return RespSerializer::Error("ERR Unsupported CONFIG parameter: " + param);
+        }
+    } else {
+        return RespSerializer::Error("ERR Unknown subcommand or wrong number of arguments for 'config' command");
+    }
 }

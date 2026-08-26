@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <cstdint>
 
 #define SOCKET_READ_SIZE 8192
 
@@ -28,17 +29,30 @@ public:
 };
 
 // RESP Parser - reads RESP messages from socket with buffering for pipelined commands
+// Supports both blocking and non-blocking sockets
 class RespParser {
 private:
     int clientSocket;
     std::string buffer;       // Buffer for unprocessed data from socket
     size_t bufPos = 0;        // Current position in buffer
+    bool nonBlockingMode = false;
+    bool hasIncompleteData = false;
 
 public:
-    RespParser(int socket) : clientSocket(socket) {}
+    RespParser(int socket, bool nonBlocking = false)
+        : clientSocket(socket), nonBlockingMode(nonBlocking) {}
 
     // Parse a complete RESP message
+    // Returns nullptr if incomplete (in non-blocking mode) or on error
     std::shared_ptr<RespValue> Parse();
+
+    // Check if there's incomplete data waiting for more socket reads
+    bool HasIncompleteData() const { return hasIncompleteData; }
+
+    // Feed external data into the buffer (for non-blocking mode)
+    void FeedData(const uint8_t* data, size_t len) {
+        buffer.append((const char*)data, len);
+    }
 
 private:
     std::shared_ptr<RespValue> ParseSimpleString();
@@ -50,6 +64,9 @@ private:
     // Helpers: read from persistent buffer
     char ReadByte();
     std::string ReadLine();
+
+    // Non-blocking read helper: returns false if would block
+    bool TryReadFromSocket();
 };
 
 // RESP Serializer - converts responses to RESP format

@@ -341,17 +341,9 @@ redis-benchmark -t get -n 100000 -c 50 -P 16 -q
 pkill redis-clone
 ```
 
----
-
-## Next Steps
-
-1. **FAQS_AND_INTERVIEW_QUESTIONS.md** - 28 FAANG interview questions
-2. **NIGHT_BEFORE_INTERVIEW.md** - Quick reference guide
-3. **DEPLOYMENT.md** - Docker, CI/CD, deployment Q&As (COMING NEXT)
-4. **INTERVIEW_READY_PROJECT_SUMMARY.md** - CS concepts explained
 
 ---
 
 **Built by:** Anu (IIT Kharagpur)
-**Email:** ashu1432anu@gmail.com
-**Status:** Production Ready ✅ | Interview Ready ✅
+**Email:** anukashyap2674@gmail.com
+**Status:** Production Ready  

@@ -7,14 +7,23 @@
 #include <shared_mutex>
 #include <chrono>
 #include <vector>
+#include <list>
 
 // Entry represents a stored key-value pair with optional expiration
 struct Entry {
     std::string value;
     std::chrono::system_clock::time_point expirationTime;
+    size_t memorySize;
 
     Entry(const std::string& v)
-        : value(v), expirationTime(std::chrono::system_clock::time_point::min()) {}
+        : value(v), expirationTime(std::chrono::system_clock::time_point::min()),
+          memorySize(v.length()) {}
+};
+
+// LRU Node for doubly-linked list ordering (O(1) access)
+struct LRUNode {
+    std::string key;
+    std::shared_ptr<Entry> entry;
 };
 
 // TransactionState - per-connection state for MULTI/EXEC transactions
@@ -23,16 +32,28 @@ struct TransactionState {
     std::vector<std::vector<std::string>> queuedCommands;
 };
 
-// Store is a thread-safe in-memory key-value store
+// Store is a thread-safe in-memory key-value store with O(1) LRU eviction
 // Uses std::shared_mutex for RWMutex-like behavior (multiple readers, single writer)
+// Uses doubly-linked list + hash map for O(1) LRU: move-to-front on access, evict from back
 class Store {
 private:
-    std::unordered_map<std::string, std::shared_ptr<Entry>> data;
-    mutable std::shared_mutex mu;  // RWMutex equivalent: multiple readers, single writer
+    // O(1) LRU: hash map for key lookup + doubly-linked list for ordering
+    std::unordered_map<std::string, std::list<LRUNode>::iterator> keyIndex;
+    std::list<LRUNode> lruList;  // Most recent at front, least recent at back
+
+    size_t totalMemoryUsed = 0;
+    size_t maxMemory = 0;  // 0 = unlimited
+
+    mutable std::shared_mutex mu;
 
 public:
     Store() = default;
     ~Store() = default;
+
+    // ===== CONFIGURATION =====
+    void SetMaxMemory(size_t bytes) { maxMemory = bytes; }
+    size_t GetMaxMemory() const { return maxMemory; }
+    size_t GetMemoryUsed() const { return totalMemoryUsed; }
 
     // ===== STRING COMMANDS =====
     // Set stores a key-value pair (exclusive lock - writer)
@@ -68,11 +89,10 @@ public:
     std::shared_mutex& getMutex() { return mu; }
 
 private:
-    // Sweep expired keys (called by background thread)
     void SweepExpiredKeys();
-
-    // Check if entry is expired
     bool IsExpired(const std::shared_ptr<Entry>& entry);
+    void MoveToFront(std::list<LRUNode>::iterator node);
+    void EvictLRU();
 };
 
 #endif // STORE_H

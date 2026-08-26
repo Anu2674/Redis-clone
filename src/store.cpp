@@ -5,13 +5,57 @@
 #include <mutex>
 #include <shared_mutex>
 
-// Set stores a key-value pair (exclusive write lock)
-void Store::Set(const std::string& key, const std::string& value) {
-    std::unique_lock<std::shared_mutex> lock(mu);
-    data[key] = std::make_shared<Entry>(value);
+// MoveToFront: O(1) move node to front (most recent)
+void Store::MoveToFront(std::list<LRUNode>::iterator node) {
+    if (node == lruList.begin()) {
+        return;  // Already at front
+    }
+    LRUNode temp = *node;
+    lruList.erase(node);
+    lruList.push_front(temp);
 }
 
-// SetWithExpire stores with expiration
+// EvictLRU: O(1) remove least recently used (back of list)
+void Store::EvictLRU() {
+    if (lruList.empty()) {
+        return;
+    }
+    const auto& lruKey = lruList.back().key;
+    const auto& lruEntry = lruList.back().entry;
+
+    totalMemoryUsed -= lruEntry->memorySize;
+    keyIndex.erase(lruKey);
+    lruList.pop_back();
+}
+
+// Set stores a key-value pair with O(1) LRU management
+void Store::Set(const std::string& key, const std::string& value) {
+    std::unique_lock<std::shared_mutex> lock(mu);
+
+    auto entry = std::make_shared<Entry>(value);
+
+    // If key exists, update in-place
+    auto it = keyIndex.find(key);
+    if (it != keyIndex.end()) {
+        auto nodeIt = it->second;
+        totalMemoryUsed -= nodeIt->entry->memorySize;
+        nodeIt->entry = entry;
+        totalMemoryUsed += entry->memorySize;
+        MoveToFront(nodeIt);
+    } else {
+        // New key: add to front
+        lruList.push_front({key, entry});
+        keyIndex[key] = lruList.begin();
+        totalMemoryUsed += entry->memorySize;
+    }
+
+    // Evict if over maxMemory
+    while (maxMemory > 0 && totalMemoryUsed > maxMemory && !lruList.empty()) {
+        EvictLRU();
+    }
+}
+
+// SetWithExpire stores with expiration and O(1) LRU
 void Store::SetWithExpire(const std::string& key, const std::string& value,
                          int expirationSeconds) {
     std::unique_lock<std::shared_mutex> lock(mu);
@@ -21,49 +65,66 @@ void Store::SetWithExpire(const std::string& key, const std::string& value,
         entry->expirationTime = std::chrono::system_clock::now() +
                                std::chrono::seconds(expirationSeconds);
     }
-    data[key] = entry;
+
+    auto it = keyIndex.find(key);
+    if (it != keyIndex.end()) {
+        auto nodeIt = it->second;
+        totalMemoryUsed -= nodeIt->entry->memorySize;
+        nodeIt->entry = entry;
+        totalMemoryUsed += entry->memorySize;
+        MoveToFront(nodeIt);
+    } else {
+        lruList.push_front({key, entry});
+        keyIndex[key] = lruList.begin();
+        totalMemoryUsed += entry->memorySize;
+    }
+
+    // Evict if over maxMemory
+    while (maxMemory > 0 && totalMemoryUsed > maxMemory && !lruList.empty()) {
+        EvictLRU();
+    }
 }
 
-// Get retrieves value (shared read lock - multiple readers allowed)
+// Get retrieves value with O(1) LRU update (move-to-front)
 std::pair<std::string, bool> Store::Get(const std::string& key) {
-    std::shared_lock<std::shared_mutex> readLock(mu);
+    std::unique_lock<std::shared_mutex> lock(mu);
 
-    auto it = data.find(key);
-    if (it == data.end()) {
+    auto it = keyIndex.find(key);
+    if (it == keyIndex.end()) {
         return {"", false};
     }
 
-    const auto& entry = it->second;
+    auto nodeIt = it->second;
+    const auto& entry = nodeIt->entry;
 
     // Check if expired (lazy deletion)
     if (IsExpired(entry)) {
-        // Capture value before unlocking
-        readLock.unlock();
-
-        // Re-acquire write lock and re-check
-        std::unique_lock<std::shared_mutex> writeLock(mu);
-        auto it2 = data.find(key);
-        if (it2 != data.end() && IsExpired(it2->second)) {
-            data.erase(it2);
-        }
+        totalMemoryUsed -= entry->memorySize;
+        keyIndex.erase(it);
+        lruList.erase(nodeIt);
         return {"", false};
     }
 
-    // Copy value while holding lock
+    // Move to front: O(1) in our doubly-linked list
+    MoveToFront(nodeIt);
+
     std::string value = entry->value;
     return {value, true};
 }
 
-// Delete removes a key (exclusive write lock)
+// Delete removes a key: O(1) operation
 bool Store::Delete(const std::string& key) {
     std::unique_lock<std::shared_mutex> lock(mu);
 
-    auto it = data.find(key);
-    if (it == data.end()) {
+    auto it = keyIndex.find(key);
+    if (it == keyIndex.end()) {
         return false;
     }
 
-    data.erase(it);
+    auto nodeIt = it->second;
+    totalMemoryUsed -= nodeIt->entry->memorySize;
+    keyIndex.erase(it);
+    lruList.erase(nodeIt);
     return true;
 }
 
@@ -71,33 +132,31 @@ bool Store::Delete(const std::string& key) {
 bool Store::Expire(const std::string& key, int expirationSeconds) {
     std::unique_lock<std::shared_mutex> lock(mu);
 
-    auto it = data.find(key);
-    if (it == data.end()) {
+    auto it = keyIndex.find(key);
+    if (it == keyIndex.end()) {
         return false;
     }
 
-    it->second->expirationTime = std::chrono::system_clock::now() +
-                                std::chrono::seconds(expirationSeconds);
+    it->second->entry->expirationTime = std::chrono::system_clock::now() +
+                                        std::chrono::seconds(expirationSeconds);
     return true;
 }
 
 // TTL returns time-to-live in seconds
 int Store::TTL(const std::string& key) {
-    std::shared_lock<std::shared_mutex> lock(mu);
+    std::unique_lock<std::shared_mutex> lock(mu);
 
-    auto it = data.find(key);
-    if (it == data.end()) {
+    auto it = keyIndex.find(key);
+    if (it == keyIndex.end()) {
         return -2;  // Key doesn't exist
     }
 
-    const auto& entry = it->second;
+    const auto& entry = it->second->entry;
 
-    // Check if has expiration
     if (entry->expirationTime == std::chrono::system_clock::time_point::min()) {
-        return -1;  // Key exists but no expiration
+        return -1;  // No expiration
     }
 
-    // Calculate remaining time
     auto now = std::chrono::system_clock::now();
     if (now >= entry->expirationTime) {
         return -2;  // Already expired
@@ -111,13 +170,15 @@ int Store::TTL(const std::string& key) {
 // Size returns number of keys
 int Store::Size() const {
     std::shared_lock<std::shared_mutex> lock(mu);
-    return data.size();
+    return keyIndex.size();
 }
 
 // FlushDB clears all data
 void Store::FlushDB() {
     std::unique_lock<std::shared_mutex> lock(mu);
-    data.clear();
+    keyIndex.clear();
+    lruList.clear();
+    totalMemoryUsed = 0;
 }
 
 // StartExpirationSweeper starts background cleanup
@@ -128,32 +189,22 @@ void Store::StartExpirationSweeper(int intervalSeconds) {
             SweepExpiredKeys();
         }
     });
-
-    // Detach thread so it runs in background
     sweeper.detach();
 }
 
-// SweepExpiredKeys scans and deletes expired keys
+// SweepExpiredKeys scans and deletes expired keys: O(n) but runs in background
 void Store::SweepExpiredKeys() {
     std::unique_lock<std::shared_mutex> lock(mu);
 
-    auto now = std::chrono::system_clock::now();
-    int deletedCount = 0;
-
-    // Scan all keys
-    for (auto it = data.begin(); it != data.end(); ) {
-        if (IsExpired(it->second)) {
-            it = data.erase(it);
-            deletedCount++;
+    for (auto it = lruList.begin(); it != lruList.end(); ) {
+        if (IsExpired(it->entry)) {
+            totalMemoryUsed -= it->entry->memorySize;
+            keyIndex.erase(it->key);
+            it = lruList.erase(it);
         } else {
             ++it;
         }
     }
-
-    // Optional: log deletion (commented to reduce noise)
-    // if (deletedCount > 0) {
-    //     std::cout << "Sweeper deleted " << deletedCount << " keys\n";
-    // }
 }
 
 // IsExpired checks if entry is expired
@@ -161,6 +212,5 @@ bool Store::IsExpired(const std::shared_ptr<Entry>& entry) {
     if (entry->expirationTime == std::chrono::system_clock::time_point::min()) {
         return false;  // No expiration
     }
-
     return std::chrono::system_clock::now() >= entry->expirationTime;
 }
