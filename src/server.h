@@ -19,19 +19,7 @@
     #include <fcntl.h>
 #endif
 
-// Per-client connection state (replaces thread-per-connection)
-struct ClientConnection {
-    int socket;
-    std::unique_ptr<RespParser> parser;
-    TransactionState transaction;
-    std::string clientIP;
-    int clientPort;
-    std::vector<uint8_t> readBuffer;
-    size_t readPos = 0;
-};
-
-// Server - Event-driven TCP server using epoll (Linux/Mac) or select (Windows)
-// Handles 50K+ concurrent connections with non-blocking sockets
+// Server - TCP server with thread-per-connection model
 class Server {
 private:
     std::string port;
@@ -41,12 +29,6 @@ private:
     std::shared_ptr<CommandHandler> cmdHandler;
 
     int serverSocket;
-#ifndef _WIN32
-    int epollFd;
-#endif
-
-    // Per-connection state (replaces threads)
-    std::unordered_map<int, std::unique_ptr<ClientConnection>> connections;
 
 public:
     Server(const std::string& p, std::shared_ptr<Store> s, std::shared_ptr<AOFLogger> aof, std::shared_ptr<Master> m = nullptr);
@@ -56,17 +38,9 @@ public:
 
 private:
     bool CreateServerSocket();
-#ifndef _WIN32
-    bool SetupEpoll();
-    void EventLoop();
-    void HandleReadable(int fd);
-    void HandleWritable(int fd);
-#else
-    void EventLoopWindows();
-#endif
+    void HandleConnection(int clientSocket);
+    int AcceptConnection();
 
-    void ProcessClientData(ClientConnection* conn);
-    void CloseConnection(int fd);
     void SetNonBlocking(int fd);
 };
 
