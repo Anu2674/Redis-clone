@@ -252,6 +252,138 @@ void test_replication_master_sends_commands() {
     ASSERT_TRUE(offset >= 0);
 }
 
+// ============= SORTED SET TESTS =============
+
+void test_zadd_zrange() {
+    auto store = std::make_shared<Store>();
+    CommandHandler cmd(store);
+
+    // ZADD should return (integer) 1 for new member
+    std::string result = cmd.HandleZAdd({"ZADD", "scores", "100", "alice"});
+    ASSERT_TRUE(result.find("1") != std::string::npos);
+
+    // Add more members
+    result = cmd.HandleZAdd({"ZADD", "scores", "200", "bob", "150", "charlie"});
+    ASSERT_TRUE(result.find("2") != std::string::npos);
+
+    // ZRANGE should return members in score order
+    result = cmd.HandleZRange({"ZRANGE", "scores", "0", "-1"});
+    ASSERT_TRUE(result.find("alice") != std::string::npos);
+    ASSERT_TRUE(result.find("bob") != std::string::npos);
+}
+
+void test_zscore_zcard_zcount() {
+    auto store = std::make_shared<Store>();
+    CommandHandler cmd(store);
+
+    cmd.HandleZAdd({"ZADD", "myzset", "100", "one", "200", "two", "150", "three"});
+
+    // ZSCORE
+    std::string result = cmd.HandleZScore({"ZSCORE", "myzset", "one"});
+    ASSERT_TRUE(result.find("100") != std::string::npos);
+
+    // ZCARD
+    result = cmd.HandleZCard({"ZCARD", "myzset"});
+    ASSERT_TRUE(result.find("3") != std::string::npos);
+
+    // ZCOUNT
+    result = cmd.HandleZCount({"ZCOUNT", "myzset", "100", "150"});
+    ASSERT_TRUE(result.find("2") != std::string::npos);
+}
+
+void test_zrem() {
+    auto store = std::make_shared<Store>();
+    CommandHandler cmd(store);
+
+    cmd.HandleZAdd({"ZADD", "removeset", "100", "member1", "200", "member2"});
+
+    // ZREM should return (integer) 1
+    std::string result = cmd.HandleZRem({"ZREM", "removeset", "member1"});
+    ASSERT_TRUE(result.find("1") != std::string::npos);
+
+    // Verify removal
+    result = cmd.HandleZCard({"ZCARD", "removeset"});
+    ASSERT_TRUE(result.find("1") != std::string::npos);
+}
+
+// ============= STREAM TESTS =============
+
+void test_xadd_xlen_xrange() {
+    auto store = std::make_shared<Store>();
+    CommandHandler cmd(store);
+
+    // XADD should return auto-generated ID
+    std::string result = cmd.HandleXAdd({"XADD", "events", "field1", "value1"});
+    ASSERT_TRUE(result.find("-") != std::string::npos); // Should contain timestamp-sequence
+
+    // XLEN should return count
+    result = cmd.HandleXLen({"XLEN", "events"});
+    ASSERT_TRUE(result.find("1") != std::string::npos);
+
+    // Add another entry
+    cmd.HandleXAdd({"XADD", "events", "field2", "value2"});
+    result = cmd.HandleXLen({"XLEN", "events"});
+    ASSERT_TRUE(result.find("2") != std::string::npos);
+
+    // XRANGE should return entries
+    result = cmd.HandleXRange({"XRANGE", "events", "0", "-1"});
+    ASSERT_TRUE(result.find("field1") != std::string::npos);
+    ASSERT_TRUE(result.find("field2") != std::string::npos);
+}
+
+// ============= CONFIG TESTS =============
+
+void test_config_get_set() {
+    auto store = std::make_shared<Store>();
+    CommandHandler cmd(store);
+
+    // CONFIG GET maxmemory (default: 0 = unlimited)
+    std::string result = cmd.HandleConfig({"CONFIG", "GET", "maxmemory"});
+    ASSERT_TRUE(result.find("maxmemory") != std::string::npos);
+
+    // CONFIG SET maxmemory
+    result = cmd.HandleConfig({"CONFIG", "SET", "maxmemory", "52428800"});
+    ASSERT_TRUE(result.find("OK") != std::string::npos);
+
+    // Verify it was set
+    result = cmd.HandleConfig({"CONFIG", "GET", "maxmemory"});
+    ASSERT_TRUE(result.find("52428800") != std::string::npos);
+}
+
+// ============= ADDITIONAL STRING TESTS =============
+
+void test_ping_echo() {
+    auto store = std::make_shared<Store>();
+    CommandHandler cmd(store);
+
+    // PING
+    std::string result = cmd.HandlePing({"PING"});
+    ASSERT_TRUE(result.find("PONG") != std::string::npos);
+
+    // PING with message
+    result = cmd.HandlePing({"PING", "hello"});
+    ASSERT_TRUE(result.find("hello") != std::string::npos);
+
+    // ECHO
+    result = cmd.HandleEcho({"ECHO", "world"});
+    ASSERT_TRUE(result.find("world") != std::string::npos);
+}
+
+void test_flushdb() {
+    auto store = std::make_shared<Store>();
+    CommandHandler cmd(store);
+
+    // SET some keys
+    cmd.HandleSet({"SET", "key1", "value1"});
+    cmd.HandleSet({"SET", "key2", "value2"});
+    ASSERT_EQ(store->Size(), 2);
+
+    // FLUSHDB should clear all
+    std::string result = cmd.HandleFlushDB({"FLUSHDB"});
+    ASSERT_TRUE(result.find("OK") != std::string::npos);
+    ASSERT_EQ(store->Size(), 0);
+}
+
 // ============= TEST RUNNER =============
 
 int main() {
@@ -260,35 +392,48 @@ int main() {
     std::cout << "=== Redis Clone Test Suite ===\n\n";
 
     // Category 1: Core Commands
-    std::cout << "[1/6] Testing Core Commands...\n";
+    std::cout << "[1/8] Testing Core Commands...\n";
     runner.addTest("SET/GET basic", test_set_get_basic);
     runner.addTest("GET missing key returns nil", test_get_missing_key);
     runner.addTest("DEL existing key", test_del_existing_key);
     runner.addTest("DEL missing key returns 0", test_del_missing_key);
     runner.addTest("EXPIRE and TTL", test_expire_and_ttl);
+    runner.addTest("PING & ECHO", test_ping_echo);
+    runner.addTest("FLUSHDB", test_flushdb);
 
     // Category 2: Transactions
-    std::cout << "[2/6] Testing Transactions...\n";
+    std::cout << "[2/8] Testing Transactions...\n";
     runner.addTest("MULTI/EXEC atomicity", test_multi_exec_basic);
     runner.addTest("DISCARD cancels transaction", test_discard_cancels_transaction);
     runner.addTest("EXEC without MULTI returns error", test_exec_without_multi);
 
     // Category 3: LRU Eviction
-    std::cout << "[3/6] Testing LRU Eviction...\n";
+    std::cout << "[3/8] Testing LRU Eviction...\n";
     runner.addTest("LRU evicts least recently used key", test_lru_eviction);
 
     // Category 4: Expiration
-    std::cout << "[4/6] Testing Expiration...\n";
+    std::cout << "[4/8] Testing Expiration...\n";
     runner.addTest("Lazy deletion on GET", test_lazy_deletion_on_get);
     runner.addTest("Background sweeper cleans expired keys", test_background_sweeper);
 
     // Category 5: AOF Persistence
-    std::cout << "[5/6] Testing AOF Persistence...\n";
+    std::cout << "[5/8] Testing AOF Persistence...\n";
     runner.addTest("AOF file created and contains data", test_aof_persistence_recovery);
 
     // Category 6: Replication
-    std::cout << "[6/6] Testing Replication...\n";
+    std::cout << "[6/8] Testing Replication...\n";
     runner.addTest("Master broadcasts commands to replication log", test_replication_master_sends_commands);
+
+    // Category 7: Sorted Sets (NEW - 6 commands)
+    std::cout << "[7/8] Testing Sorted Sets...\n";
+    runner.addTest("ZADD/ZRANGE sorted set operations", test_zadd_zrange);
+    runner.addTest("ZSCORE/ZCARD/ZCOUNT", test_zscore_zcard_zcount);
+    runner.addTest("ZREM removes members", test_zrem);
+
+    // Category 8: Streams & Config (NEW - 5 commands)
+    std::cout << "[8/8] Testing Streams & Configuration...\n";
+    runner.addTest("XADD/XLEN/XRANGE stream operations", test_xadd_xlen_xrange);
+    runner.addTest("CONFIG GET/SET maxmemory", test_config_get_set);
 
     // Report results
     runner.report();
