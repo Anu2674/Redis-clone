@@ -2,7 +2,7 @@
 
 A production-grade Redis-compatible in-memory key-value datastore built in C++17.
 
-**Performance:** 38,536 SET ops/sec | 16,736 GET ops/sec | 50 concurrent clients | <1ms median latency
+**28 Commands** | **20 Tests Passing** | **38K+ ops/sec** | **O(1) LRU** | **AOF Persistence** | **Master-Replica Replication**
 
 ## Quick Start - Build & Test from Scratch
 
@@ -42,13 +42,16 @@ redis-cli PING
 
 ## Features
 
+- **28 Commands:** Strings, Sorted Sets, Streams, Transactions
 - **In-Memory Key-Value Store:** Fast GET/SET with O(1) complexity
 - **RESP Protocol:** Full Redis protocol support, pipelined commands
 - **AOF Persistence:** Durable storage (always/every-second/never fsync)
 - **Replication:** Master-replica async sync
 - **Transactions:** MULTI/EXEC/DISCARD atomic operations
 - **TTL:** Key expiration with lazy deletion + background sweeper
-- **LRU:** Automatic eviction when memory full
+- **LRU:** O(1) automatic eviction when memory full
+- **Sorted Sets:** Score-indexed range queries (ZADD/ZRANGE/ZSCORE/ZCARD/ZCOUNT/ZREM)
+- **Streams:** Time-ordered log with auto-generated IDs (XADD/XLEN/XRANGE)
 - **Concurrency:** 50+ concurrent clients with reader-writer locking
 
 ---
@@ -142,7 +145,7 @@ cd build
 
 # 1. Unit tests
 ./redis-test
-# Output: 13/13 passed
+# Output: 20/20 passed
 
 # 2. Start server
 ./redis-clone &
@@ -301,11 +304,11 @@ redis-clone-cpp/
   src/
     server.cpp/h          # TCP connection handler
     protocol.cpp/h        # RESP parser
-    store.cpp/h           # Thread-safe data store
-    commands.cpp/h        # Command implementation
-    aof.cpp/h             # Persistence
+    store.cpp/h           # Thread-safe data store + Sorted Sets/Streams
+    commands.cpp/h        # 28 command implementation
+    aof.cpp/h             # AOF persistence
     replication.cpp/h     # Master-replica sync
-    test.cpp              # 13 unit tests
+    test.cpp              # 20 comprehensive unit tests
   Dockerfile
   docker-compose.yml
   CMakeLists.txt
